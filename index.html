@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InkFortress — Author Workspace</title>
+  <link rel="stylesheet" href="src/styles.css" />
+</head>
+<body>
+  <div id="app" class="app">
+
+    <!-- ═══════════════ Global Author Shell ═══════════════ -->
+    <aside id="shell-nav" class="shell-nav">
+      <div class="brand" title="InkFortress">
+        <span class="brand-mark">⬢</span>
+        <span class="brand-name">InkFortress</span>
+      </div>
+      <nav class="module-nav" role="tablist" aria-label="Workspace modules">
+        <button class="nav-btn" data-module="plan"  role="tab" title="Plan — Story Bible (1)">
+          <span class="nav-ico">◈</span><span class="nav-label">Plan</span>
+        </button>
+        <button class="nav-btn" data-module="plot"  role="tab" title="Plot — Corkboard & Timeline (2)">
+          <span class="nav-ico">▦</span><span class="nav-label">Plot</span>
+        </button>
+        <button class="nav-btn" data-module="write" role="tab" title="Write — Manuscript (3)">
+          <span class="nav-ico">✒</span><span class="nav-label">Write</span>
+        </button>
+        <button class="nav-btn" data-module="edit"  role="tab" title="Edit — Structure & Revision (4)">
+          <span class="nav-ico">☰</span><span class="nav-label">Edit</span>
+        </button>
+      </nav>
+      <div class="shell-nav-footer">
+        <div id="global-progress" class="global-progress" title="Daily word goal"></div>
+      </div>
+    </aside>
+
+    <div class="shell-body">
+      <header id="shell-topbar" class="shell-topbar">
+        <div class="topbar-left">
+          <input id="project-title" class="project-title" spellcheck="false" aria-label="Project title" />
+          <span id="save-indicator" class="save-indicator" data-state="saved">saved</span>
+        </div>
+        <div class="topbar-right">
+          <span id="topbar-wordcount" class="topbar-stat" title="Manuscript word count"></span>
+          <button id="focus-toggle" class="ghost-btn" title="Focus mode (F9 / Esc to exit)">Focus</button>
+        </div>
+      </header>
+
+      <!-- All modules stay mounted; visibility is toggled. No teardown, ever. -->
+      <main class="module-stage">
+        <section id="module-plan"  class="module" data-module="plan"  hidden></section>
+        <section id="module-plot"  class="module" data-module="plot"  hidden></section>
+        <section id="module-write" class="module" data-module="write" hidden></section>
+        <section id="module-edit"  class="module" data-module="edit"  hidden></section>
+      </main>
+    </div>
+
+    <!-- Quick-Ref side panel: edit any Story Bible entity without leaving the manuscript -->
+    <aside id="quickref" class="quickref" hidden aria-label="Quick reference panel"></aside>
+
+    <!-- Floating layers -->
+    <div id="mention-popup" class="mention-popup" hidden></div>
+    <div id="entity-tooltip" class="entity-tooltip" hidden></div>
+    <div id="toast-dock" class="toast-dock" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
