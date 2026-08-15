@@ -1,0 +1,14 @@
+{
+  "name": "InkFortress",
+  "install": "bash .cursor/install.sh",
+  "terminals": [
+    {
+      "name": "app-server",
+      "command": "python3 -m http.server 8080",
+      "description": "Static file server for the InkFortress SPA, served from the repo root. Open http://localhost:8080 to use the app; projects autosave to the browser's localStorage. Run the closed-loop UX audit with `npm run verify` (node verify/ux_audit.mjs)."
+    }
+  ],
+  "ports": [
+    { "name": "InkFortress app", "port": 8080 }
+  ]
+}
