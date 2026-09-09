@@ -2,7 +2,7 @@
  * Authenticated author-to-reader browser regression.
  * Run with `npm run verify:browser` after installing Playwright Chromium.
  * Uses an isolated real application database, normal registration/session cookies,
- * and manual expert proposals. No production services, credentials or auth bypass.
+ * manual expert proposals and explicitly labelled injected provider states. No production services, credentials or auth bypass.
  */
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -20,16 +20,6 @@ try {
   const origin = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch();
   const context = await browser.newContext({viewport: {width: 1440, height: 1000}, acceptDownloads: true});
-  // BrowserContext.request shares the real HttpOnly session cookie with its pages.
-  const registration = await context.request.post(`${origin}/api/auth/register`, {
-    headers: {Origin: origin}, data: {email: 'author@example.test', password: 'Browser-regression-passphrase-2026'},
-  });
-  assert.equal(registration.status(), 200, 'Normal registration must succeed');
-  const session = await registration.json();
-  assert.ok(session.csrfToken && session.user, 'Registration returns a normal author session');
-  const integrations = await (await context.request.get(`${origin}/api/integrations`)).json();
-  assert.equal(integrations.aiConfigured, false, 'The fixture must not inherit a live expert connection');
-  assert.equal(integrations.stripeConfigured, false, 'The fixture must not inherit live payment credentials');
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -39,11 +29,50 @@ try {
   const download = async (target, extension) => {
     const pending = page.waitForEvent('download'); await target.click(); const file = await pending;
     assert.ok(file.suggestedFilename().endsWith(extension));
+    assert.equal(await file.failure(), null);
     const stream = await file.createReadStream(); const chunks = []; for await (const chunk of stream) chunks.push(chunk);
     const bytes = Buffer.concat(chunks); assert.ok(bytes.length > 100, 'Download contains an actual publication'); return bytes;
   };
+  const credentials = async password => {
+    await page.getByLabel('Email', {exact: true}).fill('author@example.test');
+    await page.getByLabel('Password', {exact: true}).fill(password);
+  };
+  const firstPassword = 'Browser-regression-passphrase-2026';
+  const nextPassword = 'Recovered-regression-passphrase-2026';
   await page.goto(origin);
+  await page.locator('#auth-toggle').click();
+  await credentials(firstPassword);
+  await page.getByRole('button', {name: 'Create account', exact: true}).click();
+  await page.locator('.recovery-code').waitFor();
+  const recoveryCode = await page.locator('.recovery-code').textContent();
+  assert.ok(recoveryCode.trim(), 'Registration presents a recovery code');
+  await page.locator('#continue-recovery').click();
   await page.locator('#app').waitFor({state: 'visible'});
+  await saved();
+  await page.locator('#signout-button').click();
+  await credentials('Incorrect-regression-password');
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.locator('#auth-error').waitFor({state: 'visible'});
+  assert.ok((await page.locator('#auth-error').textContent()).trim());
+  await page.locator('#auth-recover').click();
+  await page.getByLabel('Email', {exact: true}).fill('author@example.test');
+  await page.getByLabel('Recovery code', {exact: true}).fill(recoveryCode);
+  await page.getByLabel('New password', {exact: true}).fill(nextPassword);
+  await page.getByRole('button', {name: 'Recover account', exact: true}).click();
+  await page.locator('.recovery-code').waitFor();
+  assert.notEqual(await page.locator('.recovery-code').textContent(), recoveryCode, 'Recovery rotates the one-use code');
+  await page.locator('#continue-recovery').click();
+  await page.locator('#app').waitFor({state: 'visible'});
+  await page.locator('#signout-button').click();
+  await credentials(firstPassword);
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.locator('#auth-error').waitFor({state: 'visible'});
+  await credentials(nextPassword);
+  await page.getByRole('button', {name: 'Sign in', exact: true}).click();
+  await page.locator('#app').waitFor({state: 'visible'});
+  const integrations = await (await context.request.get(`${origin}/api/integrations`)).json();
+  assert.equal(integrations.aiConfigured, false, 'The fixture must not inherit a live expert connection');
+  assert.equal(integrations.stripeConfigured, false, 'The fixture must not inherit live payment credentials');
   // First account boot creates a blank book through the normal CSRF-protected API.
   const projects = await (await context.request.get(`${origin}/api/projects`)).json();
   assert.equal(projects.projects.length, 1);
@@ -127,6 +156,35 @@ try {
   assert.match(await page.locator('#manuscript').textContent(), /southern sky returned her answer/);
   assert.ok((await page.locator('#scene-versions option').allTextContents()).some(label => label.includes('Before expert replacement')));
 
+  // Controlled browser transport responses exercise both credential-block branches.
+  // They are simulations, never evidence of a live provider or payment succeeding.
+  await go('experts');
+  const proposal = page.getByLabel('Editable proposal or your own deliverable');
+  const expertMessage = page.locator('#module-experts [data-message]');
+  await page.getByRole('button', {name: 'Request expert proposal', exact: true}).click();
+  await expertMessage.filter({hasText: 'Expert request failed:'}).waitFor();
+  const previousProposal = await proposal.inputValue();
+  await page.route('**/api/experts', route => route.fulfill({status: 200, json: {content: 'SIMULATED: The atlas opened a doorway.', model: 'controlled-test-provider', truncated: true}}));
+  await page.getByRole('button', {name: 'Request expert proposal', exact: true}).click();
+  await expertMessage.filter({hasText: 'Partial proposal received'}).waitFor();
+  assert.match(await proposal.inputValue(), /SIMULATED:/);
+  await page.unroute('**/api/experts');
+  await page.route('**/api/experts', route => route.fulfill({status: 200, json: {content: 'SIMULATED: The atlas opened a doorway to dawn.', model: 'controlled-test-provider', truncated: false}}));
+  await page.getByRole('button', {name: 'Request expert proposal', exact: true}).click();
+  await expertMessage.filter({hasText: 'Proposal received.'}).waitFor();
+  const generatedProposal = await proposal.inputValue();
+  assert.match(generatedProposal, /doorway to dawn/);
+  await page.getByRole('button', {name: 'Reject proposal', exact: true}).click();
+  await expertMessage.filter({hasText: 'Proposal marked rejected'}).waitFor();
+  assert.equal(await page.locator('#manuscript').textContent(), 'At dawn, the southern sky returned her answer.');
+  await page.unroute('**/api/experts');
+  await page.route('**/api/experts', route => route.fulfill({status: 502, json: {error: 'SIMULATED provider unavailable'}}));
+  await page.getByRole('button', {name: 'Request expert proposal', exact: true}).click();
+  await expertMessage.filter({hasText: 'SIMULATED provider unavailable'}).waitFor();
+  assert.equal(await proposal.inputValue(), generatedProposal, 'Provider failure preserves the previous proposal');
+  await page.unroute('**/api/experts');
+  await proposal.fill(previousProposal);
+
   await go('publish');
   await page.locator('#module-publish').getByLabel('Author / pen name', {exact: true}).fill('George Tran');
   await page.getByLabel('Book description', {exact: true}).fill('An astronomer discovers an impossible absence in the southern sky.');
@@ -167,13 +225,39 @@ try {
   const deliveredBytes = Buffer.concat(deliveredChunks);
   assert.ok(deliveredBytes.length > 100);
   assert.equal(deliveredBytes.subarray(0, 2).toString(), 'PK', 'Fulfilment returns an actual EPUB archive');
+  await reader.goto(`${origin}/store/southern-observatory?cancelled=1`);
+  await reader.locator('#status').filter({hasText: 'Checkout cancelled'}).waitFor();
+  await reader.route('**/api/store/southern-observatory/checkout', route => route.fulfill({status: 503, json: {error: 'SIMULATED payment credentials unavailable'}}));
+  await reader.getByRole('button', {name: 'Get free EPUB', exact: true}).click();
+  await reader.locator('#status').filter({hasText: 'SIMULATED payment credentials unavailable'}).waitFor();
+  assert.equal(await reader.locator('#buy').isEnabled(), true, 'Checkout failures allow retry');
+  assert.equal(await reader.locator('#download a').count(), 0, 'Failed checkout grants no download');
+  await reader.route('**/api/orders/claim?*', route => route.fulfill({status: 200, json: {}}));
+  await reader.goto(`${origin}/store/southern-observatory?session_id=simulated-pending`);
+  await reader.locator('#status').filter({hasText: 'still being confirmed'}).waitFor();
+  assert.equal(await reader.locator('#download a').count(), 0, 'Pending payment grants no download');
+  await reader.unroute('**/api/orders/claim?*');
+  await reader.route('**/api/orders/claim?*', route => route.fulfill({status: 403, json: {error: 'SIMULATED refunded order: access revoked'}}));
+  await reader.goto(`${origin}/store/southern-observatory?session_id=simulated-refunded`);
+  await reader.locator('#status').filter({hasText: 'access revoked'}).waitFor();
+  assert.equal(await reader.locator('#download a').count(), 0);
   await readerContext.close();
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
   await page.locator('#commerce-orders tbody tr').waitFor();
   assert.match(await page.locator('#commerce-orders').textContent(), /free/);
   await saved();
+  // Narrow-screen checks deliberately inspect the whole document, not just cards.
+  for (const width of [390, 768]) {
+    await page.setViewportSize({width, height: 844});
+    for (const module of ['desk', 'plan', 'plot', 'write', 'edit', 'experts', 'publish', 'launch', 'sell']) {
+      await go(module);
+      const dimensions = await page.evaluate(() => ({viewport: document.documentElement.clientWidth, content: document.documentElement.scrollWidth}));
+      assert.ok(dimensions.content <= dimensions.viewport + 1, `${module} overflows at ${width}px: ${JSON.stringify(dimensions)}`);
+      assert.ok(await page.locator(`#module-${module}`).isVisible(), `Navigation opens ${module} at ${width}px`);
+    }
+  }
   assert.deepEqual(errors, [], 'No uncaught browser errors');
-  console.log('Author-to-reader browser regression passed: blank book, wiki, storyboard, Unicode references, revision, persistence, expert acceptance, exports, launch and free delivery.');
+  console.log('Author-to-reader browser regression passed: UI registration/login/recovery, blank book, wiki, storyboard, Unicode references, revision, persistence, expert acceptance, simulated provider failures/success, exports, launch, free delivery and mobile navigation. Live providers were not tested.');
 } finally {
   await browser?.close();
   server.closeAllConnections();

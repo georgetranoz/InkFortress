@@ -181,3 +181,68 @@ test('OpenAI token parameter compatibility and output-limit disclosure preserve 
   const capped = await api('/api/experts', 'POST', { role: 'coauthor', prompt: 'Continue' }, author);
   assert.equal(capped.status, 200); assert.equal(capped.data.truncated, true); assert.equal(capped.data.content.length, 60000);
 });
+
+test('production refuses insecure origins and exposes only minimal health with HTTPS headers', async t => {
+  for (const PUBLIC_BASE_URL of [undefined, 'http://example.com', 'https://example.com/app', 'https://user:secret@example.com', 'https://example.com?x=1']) {
+    assert.throws(() => createApp({ env: { NODE_ENV: 'production', PUBLIC_BASE_URL } }), /Production/);
+  }
+  const { api } = await fixture(t, { NODE_ENV: 'production', PUBLIC_BASE_URL: 'https://books.example.com' });
+  const health = await api('/api/health');
+  assert.equal(health.status, 200); assert.deepEqual(health.data, { status: 'ok' });
+  assert.equal(health.headers.get('strict-transport-security'), 'max-age=31536000');
+  const auth = await api('/api/auth/register', 'POST', { email: 'secure@example.com', password: 'a secure passphrase' }, null, { Origin: 'https://books.example.com' });
+  assert.equal(auth.status, 200); assert.match(auth.headers.get('set-cookie'), /; Secure/);
+  assert.equal((await api('/api/auth/login', 'POST', { email: 'secure@example.com', password: 'a secure passphrase' })).status, 403);
+});
+
+test('concurrent recovery consumes the code once and concurrent registration gives a controlled conflict', async t => {
+  const { api, register } = await fixture(t), author = await register();
+  const recovered = await Promise.all([1, 2].map(n => api('/api/auth/recover', 'POST', { email: author.user.email, recoveryCode: author.recoveryCode, password: `new secure password ${n}` })));
+  assert.deepEqual(recovered.map(x => x.status).sort(), [200, 401]);
+  assert.equal((await api('/api/session', 'GET', null, author)).data.user, null);
+  const signups = await Promise.all([1, 2].map(() => api('/api/auth/register', 'POST', { email: 'race@example.com', password: 'a secure passphrase' })));
+  assert.deepEqual(signups.map(x => x.status).sort(), [200, 409]);
+});
+
+test('credential-blocked AI simulations cover quota, malformed, empty, oversized and unavailable provider states without changing saved work', async t => {
+  const cases = [
+    () => new Response(JSON.stringify({ error: 'quota unavailable' }), { status: 429 }),
+    () => new Response('not json'),
+    () => new Response('null'),
+    () => new Response(JSON.stringify({ choices: [] })),
+    () => new Response(JSON.stringify({ choices: [{ message: { content: ' ' } }] })),
+    () => new Response('x'.repeat(1024 * 1024 + 1)),
+    () => { throw new Error('simulated provider network outage'); },
+  ];
+  let call = 0;
+  const { api, register } = await fixture(t, { COAUTHOR_API_KEY: 'fixture-not-live' }, async () => cases[call++]());
+  const author = await register();
+  const project = await api('/api/projects', 'POST', { state: { manuscript: 'Retain the original.' } }, author);
+  for (let i = 0; i < cases.length; i++) {
+    const result = await api('/api/experts', 'POST', { role: 'coauthor', prompt: 'Continue' }, author);
+    assert.equal(result.status, 502, `simulation ${i}`);
+    assert.ok(!JSON.stringify(result.data).includes('fixture-not-live'));
+  }
+  const retained = await api(`/api/projects/${project.data.id}`, 'GET', null, author);
+  assert.equal(retained.data.state.manuscript, 'Retain the original.'); assert.equal(retained.data.revision, 1);
+});
+
+test('credential-blocked Stripe simulation rejects network failure, malformed response and wrong checkout identity', async t => {
+  let mode = 'success', current;
+  const { api, register } = await fixture(t, { STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', PUBLIC_BASE_URL: 'dynamic' }, async (url, options) => {
+    if (mode === 'network') throw new Error('fixture connection failed');
+    if (mode === 'malformed') return new Response('null');
+    if (mode === 'rejected') return new Response('{"error":"invalid key"}', { status: 401 });
+    if (options.method === 'POST') {
+      current = { id: 'cs_test_expected123456789', url: 'https://checkout.stripe.com/test-fixture', status: 'complete', payment_status: 'paid', payment_intent: 'pi_fixture', amount_total: 999, currency: 'aud', metadata: { productId: options.body.get('metadata[productId]'), versionId: options.body.get('metadata[versionId]') } };
+      return new Response(JSON.stringify(current));
+    }
+    return new Response(JSON.stringify({ ...current, id: 'cs_test_different123456789' }));
+  });
+  const author = await register(), { path } = await publication(api, author, { price: 9.99 });
+  await api(path + '/status', 'POST', { status: 'published' }, author);
+  for (mode of ['network', 'malformed', 'rejected']) assert.equal((await api('/api/store/a-great-book/checkout', 'POST', {})).status, 502);
+  mode = 'success'; assert.equal((await api('/api/store/a-great-book/checkout', 'POST', {})).status, 200);
+  assert.equal((await api('/api/orders/claim?session_id=' + current.id)).status, 502);
+  assert.equal((await api(path, 'GET', null, author)).data.product.orders.length, 0);
+});

@@ -54,7 +54,7 @@ The configured Stripe account receives the payments. This release does not provi
 npm test
 ```
 
-This runs store, export and real HTTP/SQLite server regression tests. Provider tests explicitly inject fixtures; they do not bill an AI account or charge a card.
+This runs 34 store, export, expert, UI/API, operational recovery, packaged-runtime and real HTTP/SQLite server regression tests. Provider tests explicitly inject fixtures; they do not bill an AI account or charge a card.
 
 The browser suite is available with the existing Playwright development dependency:
 
@@ -65,6 +65,8 @@ npm run verify:browser
 ```
 
 The optional signed-in UI fixture (`npm run verify:browser-fixture`) uses a temporary database and a disposable author. It is solely for isolated visual testing, has no live provider credentials and must never be used as the application server. Normal `npm start` and `npm run dev` require account authentication.
+
+Production configuration and recovery commands are documented in [operations](docs/OPERATIONS.md). The [production readiness record](docs/PRODUCTION-READINESS.md) distinguishes executed checks, simulated provider states and remaining release gates. The container image and live integrations are not certified.
 
 See [delivery goal](docs/DELIVERY-GOAL.md), [verification record](docs/VERIFICATION.md) and [architecture](docs/ARCHITECTURE.md). The original [experience log](author_wow_experience_log.md) is retained as a historical record.
 

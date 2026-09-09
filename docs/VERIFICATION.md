@@ -1,5 +1,7 @@
 # Verification and handover
 
+Historical first handover. The subsequent [production readiness record](PRODUCTION-READINESS.md) contains the current 34-test result and remaining gates.
+
 Date: 9 September 2026. This record distinguishes executed checks from unexecuted or externally blocked checks.
 
 ## Executed regression checks

@@ -40,3 +40,10 @@ hr { border:0; border-top:1px solid var(--line); margin:24px 0; }
 @media(max-width:560px){.topbar-right{display:none;}.project-title{width:calc(100vw - 220px);}.save-indicator{max-width:65px;}.desk-aside,.form-grid{grid-template-columns:1fr;}.page-heading{flex-direction:column;gap:12px;}.panel{padding:18px;}.journey-step{padding:12px 9px;}.journey-step span{font-size:12px;}.journey-step strong{font-size:14px;}.plan-layout,.edit-layout{flex-direction:column;height:auto;min-height:100%;}.plan-list,.edit-structure{width:100%;max-height:310px;border-right:0;border-bottom:1px solid var(--line);}.plan-detail,.edit-detail{width:100%;flex:1;}.write-toolbar{gap:6px;}.write-toolbar .ghost-btn{font-size:12px;padding:6px 8px;}.goal-meter{display:none;}.workspace-dialog{padding:20px;}.book-row{flex-direction:column;gap:4px;}.act-lane{min-width:270px;width:270px;}.corkboard{padding:14px;}.manuscript{font-size:18px;}.auth-card h1{font-size:30px;}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}}
 @media print {body{overflow:visible;background:white;color:black}.shell-nav,.shell-topbar,.write-toolbar{display:none}.module{position:static;overflow:visible}.module[hidden]{display:none!important}.manuscript{padding:0;color:black}}
+
+/* Preserve keyboard access and usable controls on narrow screens. */
+.file-button:focus-within { outline:2px solid var(--gold); outline-offset:3px; }
+.table-scroll { overflow-x:auto; max-width:100%; }
+.table-scroll table { width:100%; border-collapse:collapse; text-align:left; }
+.table-scroll th,.table-scroll td { padding:10px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+@media(max-width:800px){input,textarea,select,.expert-editor input,.expert-editor select,.expert-editor textarea,.launch-workspace input,.launch-workspace select{font-size:16px;}button,.primary-btn,.ghost-btn,.nav-btn{min-height:44px;}.shell-topbar{flex-shrink:0;}.project-title{flex:1;width:0;}.topbar-left{min-width:0;}.save-indicator{flex-shrink:0;}.shell-nav{max-height:calc(100dvh - 64px);}.plan-list,.edit-structure{flex-shrink:0;}}

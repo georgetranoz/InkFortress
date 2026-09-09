@@ -10,7 +10,10 @@
     "dev": "node --env-file-if-exists=.env server/app.mjs",
     "test": "node --test verify/*.test.mjs",
     "verify:browser": "node verify/ux_audit.mjs",
-    "verify:browser-fixture": "node verify/preview.mjs"
+    "verify:browser-fixture": "node verify/preview.mjs",
+    "ops:preflight": "node --env-file-if-exists=.env ops/preflight.mjs",
+    "ops:database": "node ops/database.mjs",
+    "verify:scenarios": "node verify/scenario-preview.mjs"
   },
   "devDependencies": {
     "playwright": "^1.62.1"

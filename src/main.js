@@ -25,6 +25,8 @@ const backup = () => downloadFile(`${store.state.meta.title || 'book'}-inkfortre
 
 function showDialog(title, content) {
   dialog.innerHTML = `<header class="dialog-head"><h2>${escapeHTML(title)}</h2><button class="ghost-btn" id="dialog-close" aria-label="Close dialog">Close</button></header>${content}`;
+  dialog.querySelector('h2').id = 'workspace-dialog-title';
+  dialog.setAttribute('aria-labelledby', 'workspace-dialog-title');
   dialog.querySelector('#dialog-close').onclick = () => dialog.close();
   if (!dialog.open) dialog.showModal();
 }
@@ -60,13 +62,13 @@ async function start() {
   user = session.user;
   const {projects} = await api('/api/projects');
   let chosen;
-  const preferred = sessionStorage.getItem(`inkfortress.active.${user.id}`);
+  let preferred; try { preferred = sessionStorage.getItem(`inkfortress.active.${user.id}`); } catch {}
   if (projects.length) chosen = await api(`/api/projects/${encodeURIComponent(projects.find(p=>p.id===preferred)?.id || projects[0].id)}`);
   else chosen = await api('/api/projects',{method:'POST',body:{title:'Untitled book',state:blankProject('Untitled book')}});
   selectProject(chosen.id,chosen.revision);
   store.replaceProject(chosen.state);
   store.setPersistenceAdapter(saveProject);
-  sessionStorage.setItem(`inkfortress.active.${user.id}`,chosen.id);
+  try { sessionStorage.setItem(`inkfortress.active.${user.id}`,chosen.id); } catch {}
   boot.hidden=true; document.getElementById('app').hidden=false;
   initShell();
   initDeskModule(document.getElementById('module-desk'));
@@ -80,6 +82,9 @@ async function start() {
   initSellModule(document.getElementById('module-sell'));
   const saveIndicator = document.getElementById('save-indicator');
   const warning = document.getElementById('save-warning');
+  const reauthenticate = document.createElement('button');
+  reauthenticate.className='ghost-btn'; reauthenticate.textContent='Sign in again'; reauthenticate.hidden=true;
+  reauthenticate.onclick=reauthenticateDialog; warning.append(reauthenticate);
   store.onSaveState = (state,error) => {
     saveIndicator.dataset.state=state;
     saveIndicator.textContent={dirty:'Saving…',saved:'Saved',error:'Save failed'}[state];
@@ -89,11 +94,11 @@ async function start() {
       catch { recoveryStorageFailed=true; }
     }
     if (state==='saved') {
-      pendingChanges=false; warning.hidden=true;
+      pendingChanges=false; warning.hidden=true; reauthenticate.hidden=true;
       try { if(protectedRecoveryKey!==recoveryKey()) localStorage.removeItem(recoveryKey()); } catch {}
     }
     if (state==='error') {
-      warning.hidden=false;
+      warning.hidden=false; reauthenticate.hidden=![401,403].includes(error?.status);
       warning.querySelector('span').textContent = error?.status===409 ? 'This book was updated in another session. Download this draft before reloading to compare the versions.' : `${error?.message || 'Could not save to your account.'} ${recoveryStorageFailed?'Download a backup before closing.':'A recovery copy is retained on this device.'}`;
     }
   };
@@ -105,10 +110,21 @@ async function start() {
     try { if(pendingChanges)await store.flush(); await api('/api/auth/logout',{method:'POST'}); location.reload(); }
     catch(error) { showDialog('Save before signing out',`<p>${escapeHTML(error.message)}</p><p>Download a backup and retry your save before signing out.</p>`); }
   };
-  switchModule(sessionStorage.getItem('inkfortress.module') || 'desk');
+  let initialModule; try { initialModule=sessionStorage.getItem('inkfortress.module'); } catch {}
+  switchModule(['plan','plot','write','edit','experts','publish','launch','sell'].includes(initialModule)?initialModule:'desk');
   window.__IF_STORE=store;
   window.addEventListener('beforeunload',event=>{if(pendingChanges){event.preventDefault();event.returnValue='';}});
   await offerRecovery(chosen);
+}
+
+
+function reauthenticateDialog() {
+  showDialog('Reconnect your account', `<p>Your open draft stays here while you sign in again.</p><form id="reconnect-form"><label class="field">Email<input name="email" type="email" value="${escapeHTML(user.email)}" readonly autocomplete="username"></label><label class="field">Password<input name="password" type="password" required autocomplete="current-password"></label><button class="primary-btn" type="submit">Sign in and retry save</button><p id="reconnect-error" role="alert"></p></form>`);
+  const form=dialog.querySelector('form'), status=dialog.querySelector('#reconnect-error');
+  form.onsubmit=async event=>{event.preventDefault(); const button=form.querySelector('button'); button.disabled=true;
+    try { const session=await api('/api/auth/login',{method:'POST',body:{email:user.email,password:form.elements.password.value}}); if(session.user?.id!==user.id)throw new Error('This session does not match the author of the open draft.'); await store.flush(); dialog.close(); }
+    catch(error){status.textContent=error.message;button.disabled=false;}
+  };
 }
 
 async function offerRecovery(chosen) {

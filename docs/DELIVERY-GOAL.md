@@ -27,6 +27,7 @@ The existing Plan, Plot, Write and Edit modules, topic-based story store, live w
 
 1. Integrated authoring, durable storage, expert, publication and commerce milestone.
 2. Verification refinements and final handover.
+3. Production security, failure-state handling, recovery tooling and conditional provider verification.
 
 ## Baseline
 

@@ -26,9 +26,22 @@ export function switchModule(name) {
     const active = btn.dataset.module === name;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
+    btn.tabIndex = active ? 0 : -1;
   });
   moduleListeners.forEach((fn) => fn(name));
-  document.getElementById('shell-nav')?.classList.remove('mobile-open');
+  setMobileNavigation(false);
+}
+
+function setMobileNavigation(open) {
+  const nav=document.getElementById('shell-nav'), toggle=document.getElementById('mobile-menu');
+  if (!nav || !toggle) return;
+  const mobile=window.matchMedia('(max-width: 800px)').matches;
+  const restore=mobile && !open && nav.contains(document.activeElement);
+  nav.classList.toggle('mobile-open',open);
+  nav.inert=mobile && !open;
+  toggle.setAttribute('aria-expanded',String(mobile && open));
+  toggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');
+  if(restore)toggle.focus();
 }
 
 export function currentModule() { return activeModule; }
@@ -87,7 +100,18 @@ export const isQuickRefOpen = () => quickRefEntityId !== null;
 export function initShell() {
   // Nav buttons + keyboard shortcuts
   document.querySelectorAll('.nav-btn').forEach((btn) => {
-    btn.addEventListener('click', () => switchModule(btn.dataset.module));
+    btn.id = `nav-${btn.dataset.module}`;
+    btn.setAttribute('aria-controls', `module-${btn.dataset.module}`);
+    const panel=document.getElementById(`module-${btn.dataset.module}`);
+    panel?.setAttribute('role','tabpanel'); panel?.setAttribute('aria-labelledby',btn.id);
+    btn.addEventListener('click', () => { switchModule(btn.dataset.module); setMobileNavigation(false); });
+    btn.addEventListener('keydown',event=>{
+      if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+      event.preventDefault(); const buttons=[...document.querySelectorAll('.nav-btn')], index=buttons.indexOf(btn);
+      const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;
+      // Manual tab activation keeps the mobile menu open until Enter or Space.
+      buttons.forEach((button,i)=>button.tabIndex=i===next?0:-1); buttons[next].focus();
+    });
   });
   document.addEventListener('keydown', (e) => {
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)
@@ -97,12 +121,18 @@ export function initShell() {
     }
     if (e.key === 'F9') { e.preventDefault(); setFocusMode(!isFocusMode()); }
     if (e.key === 'Escape') {
+      setMobileNavigation(false);
       if (isQuickRefOpen()) closeQuickRef();
       else if (isFocusMode()) setFocusMode(false);
     }
   });
   document.getElementById('focus-toggle').addEventListener('click', () => setFocusMode(!isFocusMode()));
-  document.getElementById('mobile-menu')?.addEventListener('click', () => document.getElementById('shell-nav').classList.toggle('mobile-open'));
+  document.querySelector('.module-nav')?.setAttribute('aria-orientation','vertical');
+  const mobileMenu=document.getElementById('mobile-menu');
+  mobileMenu?.setAttribute('aria-controls','shell-nav');
+  mobileMenu?.addEventListener('click',()=>{const open=!document.getElementById('shell-nav').classList.contains('mobile-open');setMobileNavigation(open);if(open)document.querySelector('.nav-btn.active')?.focus();});
+  window.matchMedia('(max-width: 800px)').addEventListener('change',()=>setMobileNavigation(false));
+  setMobileNavigation(false);
   window.addEventListener('inkfortress:open-scene', () => switchModule('write'));
   window.addEventListener('inkfortress:expert', () => switchModule('experts'));
 
