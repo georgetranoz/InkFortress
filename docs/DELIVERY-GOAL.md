@@ -25,9 +25,8 @@ The existing Plan, Plot, Write and Edit modules, topic-based story store, live w
 
 ## Milestones
 
-1. Connected authoring and durable project foundation.
-2. Expert, publication and commerce integration.
-3. Verified complete journey and final handover.
+1. Integrated authoring, durable storage, expert, publication and commerce milestone.
+2. Verification refinements and final handover.
 
 ## Baseline
 

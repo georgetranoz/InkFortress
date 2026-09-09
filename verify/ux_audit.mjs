@@ -27,6 +27,9 @@ try {
   assert.equal(registration.status(), 200, 'Normal registration must succeed');
   const session = await registration.json();
   assert.ok(session.csrfToken && session.user, 'Registration returns a normal author session');
+  const integrations = await (await context.request.get(`${origin}/api/integrations`)).json();
+  assert.equal(integrations.aiConfigured, false, 'The fixture must not inherit a live expert connection');
+  assert.equal(integrations.stripeConfigured, false, 'The fixture must not inherit live payment credentials');
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -143,7 +146,7 @@ try {
 
   await go('sell');
   await page.getByLabel('Sales page address').fill('southern-observatory');
-  await page.getByLabel('Price (major currency units)').fill('0');
+  await page.getByLabel('Book price').fill('0');
   await page.getByLabel('Description', {exact: true}).fill('A free digital edition of the Southern Observatory.');
   await page.getByRole('button', {name: 'Save listing & EPUB edition', exact: true}).click();
   await page.getByRole('button', {name: 'Enable sales page', exact: true}).waitFor();
