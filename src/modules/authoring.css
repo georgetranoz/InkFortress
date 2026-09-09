@@ -1,0 +1,24 @@
+/* Authoring controls extend the original four connected workspaces. */
+.write-toolbar { flex-wrap: wrap; }
+.beat-links { display: grid; gap: 8px; margin-top: 12px; }
+.beat-links label { display: grid; gap: 5px; font-size: 12px; color: var(--ink-dim); }
+.beat-links select { width: 100%; min-width: 0; }
+.authoring-empty { max-width: 520px; margin: 48px auto; padding: 28px; border: 1px solid var(--line); border-radius: 12px; }
+.authoring-empty h2 { margin-bottom: 12px; }
+.authoring-empty p { line-height: 1.7; margin-bottom: 20px; color: var(--ink-dim); }
+.binder-help { font-size: 12px; line-height: 1.6; padding: 10px 14px; color: var(--ink-dim); }
+.chapter-binder-group { padding-bottom: 12px; }
+.chapter-binder-heading { display: flex; flex-wrap: wrap; gap: 5px; padding: 12px 10px; border-bottom: 1px solid var(--line); }
+.chapter-binder-heading input, .chapter-binder-heading select { min-width: 0; width: 100%; }
+.chapter-binder-heading h4 { margin: 0; }
+.scene-select-button { display: block; width: 100%; padding: 4px 0; text-align: left; border: 0; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.scene-select-button:focus-visible, .chapter-binder-heading button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.edit-detail-head { flex-wrap: wrap; }
+#write-empty[hidden], #manuscript[hidden] { display: none; }
+@media (max-width: 700px) {
+  .write-toolbar > select { max-width: 100%; }
+  .authoring-empty { margin: 20px 8px; padding: 18px; }
+  .chapter-binder-heading .ghost-btn, .scene-item .ghost-btn { min-height: 36px; min-width: 36px; }
+}
+.kind-filter, .plan-list-footer { flex-wrap: wrap; }
+.chapter-binder-heading input, .chapter-binder-heading select, .beat-links select { background: var(--bg-2); color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 6px; }

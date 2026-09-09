@@ -1,193 +1,179 @@
 /**
- * InkFortress UX Auditor — closed-loop verification of the "wow" flow.
- *
- * Simulates a high-speed writing session:
- *   1. Create a character in the Plan module.
- *   2. Switch to Write and draft ~500 words referencing that character
- *      via @-mention Smart-Referencing.
- *   3. Open the Quick-Ref side panel and edit the character's bio while
- *      the manuscript stays live; rename the character and require every
- *      manuscript chip to update instantly.
- *   4. Reorder scenes in the Edit module via drag-and-drop events and
- *      require the Write module's scene order to follow.
- *
- * FAIL conditions: any page reload, lost manuscript focus after closing
- * the panel, stale entity state anywhere, or module switches > 250 ms.
- *
- * Run:  node verify/ux_audit.mjs
+ * Authenticated author-to-reader browser regression.
+ * Run with `npm run verify:browser` after installing Playwright Chromium.
+ * Uses an isolated real application database, normal registration/session cookies,
+ * and manual expert proposals. No production services, credentials or auth bypass.
  */
-import http from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { extname, join, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright';
+import { createApp } from '../server/app.mjs';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PORT = 4173;
-
-// Resolve the globally installed playwright (no local node_modules needed).
-const require = createRequire(import.meta.url);
-let playwright;
+const words = Array.from({length: 100}, () => 'The observatory held its breath.').join(' ');
+const dataDir = await mkdtemp(join(tmpdir(), 'inkfortress-browser-'));
+const server = createApp({dataDir, env: {}});
+let browser;
 try {
-  playwright = require('playwright');
-} catch {
-  playwright = createRequire('/opt/node22/lib/node_modules/_')('playwright');
-}
-
-const MIME = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.svg': 'image/svg+xml',
-};
-
-function serve() {
-  const server = http.createServer(async (req, res) => {
-    try {
-      const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
-      const file = join(ROOT, path === '/' ? 'index.html' : path);
-      if (!file.startsWith(ROOT)) throw new Error('forbidden');
-      const body = await readFile(file);
-      res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
-      res.end(body);
-    } catch {
-      res.writeHead(404).end('not found');
-    }
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch();
+  const context = await browser.newContext({viewport: {width: 1440, height: 1000}, acceptDownloads: true});
+  // BrowserContext.request shares the real HttpOnly session cookie with its pages.
+  const registration = await context.request.post(`${origin}/api/auth/register`, {
+    headers: {Origin: origin}, data: {email: 'author@example.test', password: 'Browser-regression-passphrase-2026'},
   });
-  return new Promise((resolve) => server.listen(PORT, () => resolve(server)));
-}
+  assert.equal(registration.status(), 200, 'Normal registration must succeed');
+  const session = await registration.json();
+  assert.ok(session.csrfToken && session.user, 'Registration returns a normal author session');
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const go = async name => { await page.locator(`.nav-btn[data-module="${name}"]`).click(); await page.locator(`#module-${name}`).waitFor({state: 'visible'}); };
+  const saved = async () => { await page.locator('#save-indicator[data-state="saved"]').waitFor(); };
+  const download = async (target, extension) => {
+    const pending = page.waitForEvent('download'); await target.click(); const file = await pending;
+    assert.ok(file.suggestedFilename().endsWith(extension));
+    const stream = await file.createReadStream(); const chunks = []; for await (const chunk of stream) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks); assert.ok(bytes.length > 100, 'Download contains an actual publication'); return bytes;
+  };
+  await page.goto(origin);
+  await page.locator('#app').waitFor({state: 'visible'});
+  // First account boot creates a blank book through the normal CSRF-protected API.
+  const projects = await (await context.request.get(`${origin}/api/projects`)).json();
+  assert.equal(projects.projects.length, 1);
+  const projectId = projects.projects[0].id;
+  const serverProject = async () => (await (await context.request.get(`${origin}/api/projects/${projectId}`)).json()).state;
+  assert.equal((await serverProject()).scenes.length, 0, 'New author starts with a blank book');
+  await page.locator('#project-title').fill('The Southern Observatory');
+  await go('write');
+  await page.getByRole('button', {name: 'Create first scene', exact: true}).waitFor();
+  assert.equal(await page.locator('#manuscript').getAttribute('contenteditable'), 'false');
+  await page.getByRole('button', {name: 'Create first scene', exact: true}).click();
+  await page.locator('#manuscript').fill('A page waiting for its story.');
+  await page.evaluate(() => { window.__auditMarker = 'same-author-session'; });
 
-const results = [];
-let failed = false;
-function check(name, condition, detail = '') {
-  results.push({ name, pass: !!condition, detail });
-  if (!condition) failed = true;
-  console.log(`${condition ? '  ✓' : '  ✗ FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
-}
-
-const WORDS = `The lens had waited eleven years for someone willing to say the word broken aloud.
-She climbed the observatory stair with the ledger under one arm and the night wind arguing with the door.
-Every chart in the archive told the same polite lie, and she was done being polite about the sky.`.split(/\s+/);
-
-function makeDraft(words = 500) {
-  const out = [];
-  while (out.length < words) out.push(WORDS[out.length % WORDS.length]);
-  return out.join(' ');
-}
-
-async function main() {
-  const server = await serve();
-  const browser = await playwright.chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  page.on('pageerror', (err) => { check('no page errors', false, String(err)); });
-
-  console.log('\n── InkFortress UX Audit ──────────────────────────────');
-  await page.goto(`http://localhost:${PORT}/`);
-  await page.waitForSelector('#module-write:not([hidden])');
-  await page.evaluate(() => { window.__auditMarker = true; });
-
-  // ── 1. Plan: create a character ─────────────────────────
-  console.log('\n[1] Plan — create a character');
-  await page.click('.nav-btn[data-module="plan"]');
-  await page.waitForSelector('#module-plan:not([hidden])');
-  await page.click('#plan-new-character');
-  const nameField = page.locator('#plan-detail .ee-name');
-  await nameField.fill('Seraphine Vale');
-  await page.locator('#plan-detail .ee-summary').fill('A lamplighter who can hear starlight.');
-  await page.locator('#plan-detail .ee-bio').fill('Seraphine keeps a ledger of every lamp she has ever lit.');
-  check('character created in Story Bible', await page.evaluate(() =>
-    Object.values(window.__IF_STORE.state.entities).some((e) => e.name === 'Seraphine Vale')));
-
-  // ── 2. Write: 500 words + smart reference ───────────────
-  console.log('\n[2] Write — 500-word draft with @-mention');
-  const t0 = Date.now();
-  await page.click('.nav-btn[data-module="write"]');
-  await page.waitForSelector('#module-write:not([hidden])');
-  const switchMs = Date.now() - t0;
-  check('module switch is instant (<250ms)', switchMs < 250, `${switchMs}ms`);
-
-  const wordsBefore = await page.evaluate(() => window.__IF_STORE.state.meta.wordsToday);
-  await page.click('#manuscript');
-  await page.keyboard.insertText(makeDraft(500) + ' ');
-  await page.keyboard.type('@Sera', { delay: 20 });
-  await page.waitForSelector('#mention-popup:not([hidden])');
-  const topItem = await page.locator('#mention-popup .mention-item').first().textContent();
-  check('mention popup suggests the new character', topItem.includes('Seraphine Vale'), topItem.trim());
+  await go('plan');
+  await page.locator('#plan-new-character').click();
+  await page.locator('#plan-detail .ee-name').fill('Élodie Tran');
+  await page.locator('#plan-detail .ee-summary').fill('An astronomer listening for a lost constellation.');
+  await page.locator('#plan-detail .ee-bio').fill('Élodie keeps a handwritten atlas.');
+  await go('plot');
+  await page.getByRole('button', {name: '+ Act', exact: true}).click();
+  await page.getByRole('button', {name: '+ Beat', exact: true}).click();
+  await page.getByRole('textbox', {name: 'Beat title', exact: true}).fill('The missing constellation');
+  await page.getByRole('textbox', {name: 'Beat summary', exact: true}).fill('Élodie finds a gap in the atlas.');
+  await page.getByLabel('Linked wiki entries').selectOption({label: 'Élodie Tran'});
+  await page.getByRole('button', {name: 'Create draft', exact: true}).click();
+  await page.locator('#module-write').waitFor({state: 'visible'});
+  assert.equal(await page.locator('#scene-heading').textContent(), 'The missing constellation');
+  await page.locator('#manuscript').fill(words + ' ');
+  await page.locator('#manuscript').press('End');
+  await page.keyboard.insertText('@Élo');
+  await page.locator('#mention-popup').waitFor({state: 'visible'});
+  assert.match(await page.locator('#mention-popup .mention-item').first().textContent(), /Élodie Tran/);
   await page.keyboard.press('Enter');
-  await page.waitForSelector('#manuscript .iref');
-  const chipText = await page.locator('#manuscript .iref').first().textContent();
-  check('smart-reference chip inserted', chipText === 'Seraphine Vale', chipText);
-
-  const wordsAfter = await page.evaluate(() => window.__IF_STORE.state.meta.wordsToday);
-  check('daily word counter tracked the sprint', wordsAfter - wordsBefore >= 500,
-    `+${wordsAfter - wordsBefore} words today`);
-
-  // ── 3. Quick-Ref: edit bio mid-manuscript ───────────────
-  console.log('\n[3] Quick-Ref — edit the character without leaving the draft');
-  const draftLenBefore = await page.evaluate(() =>
-    document.getElementById('manuscript').textContent.length);
-  await page.click('#manuscript .iref');
-  await page.waitForSelector('#quickref.open');
-  check('manuscript stays visible & intact behind the panel', await page.evaluate((len) => {
-    const editor = document.getElementById('manuscript');
-    return !editor.closest('.module').hidden && editor.textContent.length === len;
-  }, draftLenBefore));
-
-  await page.locator('#quickref .ee-bio').fill('Updated mid-draft: she also hears the lamps go dark.');
-  await page.locator('#quickref .ee-name').fill('Seraphine Vale-Corvin');
-  await page.waitForFunction(() =>
-    document.querySelector('#manuscript .iref')?.textContent === 'Seraphine Vale-Corvin');
-  check('renaming the entity relabels every manuscript chip live', true);
-
-  await page.click('#quickref-close');
+  assert.equal(await page.locator('#manuscript .iref').textContent(), 'Élodie Tran');
+  assert.match(await page.locator('#scene-words').textContent(), /50[0-9]/, 'Word count covers the real draft');
+  await page.locator('#manuscript .iref').click();
+  await page.locator('#quickref .ee-bio').fill('Updated mid-draft: the atlas records vanished stars.');
+  await page.locator('#quickref .ee-name').fill('Élodie Tran-Cassel');
+  await page.waitForFunction(() => document.querySelector('#manuscript .iref')?.textContent === 'Élodie Tran-Cassel');
+  await page.locator('#quickref-close').click();
   await page.waitForFunction(() => document.activeElement?.id === 'manuscript');
-  check('closing the panel hands the caret back to the manuscript', true);
+  await page.keyboard.insertText(' She opened the atlas.');
+  assert.match(await page.locator('#manuscript').textContent(), /She opened the atlas/);
 
-  // Keep typing immediately — flow must not be broken.
-  await page.keyboard.type(' She was waiting on the stair.', { delay: 5 });
-  check('typing resumes instantly after panel round-trip', await page.evaluate(() =>
-    document.getElementById('manuscript').textContent.includes('waiting on the stair')));
+  await go('edit');
+  await page.locator('.scene-select-button').filter({hasText: 'The missing constellation'}).click();
+  await page.getByRole('button', {name: '+ Chapter', exact: true}).click();
+  await page.getByRole('textbox', {name: 'Rename chapter', exact: true}).fill('Part One — First Light');
+  // Immediate navigation is deliberate: renames must persist without blur/change.
+  await go('plot');
+  await page.getByRole('button', {name: 'Open draft', exact: true}).click();
+  await go('edit');
+  await page.locator('.scene-select-button').filter({hasText: 'Scene 1'}).click();
+  await page.getByRole('combobox', {name: 'Scene chapter', exact: true}).selectOption({label: 'Part One — First Light'});
+  await page.getByRole('button', {name: 'Move scene earlier', exact: true}).last().click();
+  await go('write');
+  const sceneOptions = await page.locator('#scene-select option').allTextContents();
+  assert.match(sceneOptions[0], /The missing constellation/);
+  await page.getByRole('button', {name: 'Save version', exact: true}).click();
+  assert.ok(await page.locator('#scene-versions option').count() > 1);
+  assert.equal(await page.evaluate(() => window.__auditMarker), 'same-author-session', 'Connected authoring does not reload the page');
+  await saved();
+  await page.reload();
+  await page.locator('#app').waitFor({state: 'visible'});
+  await go('plot'); await page.getByRole('button', {name: 'Open draft', exact: true}).click();
+  assert.match(await page.locator('#manuscript').textContent(), /Élodie Tran-Cassel/);
+  assert.match(await page.locator('#manuscript').textContent(), /She opened the atlas/);
+  const persisted = await serverProject();
+  assert.equal(persisted.chapters[0].title, 'Part One — First Light');
+  assert.ok(Object.values(persisted.beats).some(beat => beat.sceneId && beat.entityIds.length === 1));
 
-  check('Story Bible bio updated globally', await page.evaluate(() =>
-    Object.values(window.__IF_STORE.state.entities)
-      .some((e) => e.bio.includes('hears the lamps go dark'))));
+  await page.getByRole('button', {name: 'Draft with expert', exact: true}).click();
+  await page.locator('#module-experts').waitFor({state: 'visible'});
+  const originalText = await page.locator('#manuscript').textContent();
+  await page.getByLabel('Editable proposal or your own deliverable').fill('At dawn, the southern sky returned her answer.');
+  assert.equal(await page.locator('#manuscript').textContent(), originalText, 'A proposal does not silently replace the draft');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', {name: 'Accept and replace scene', exact: true}).click();
+  await go('write');
+  assert.match(await page.locator('#manuscript').textContent(), /southern sky returned her answer/);
+  assert.ok((await page.locator('#scene-versions option').allTextContents()).some(label => label.includes('Before expert replacement')));
 
-  // ── 4. Edit: drag-and-drop restructure ──────────────────
-  console.log('\n[4] Edit — reorder scenes by drag & drop');
-  await page.click('.nav-btn[data-module="edit"]');
-  await page.waitForSelector('#module-edit:not([hidden])');
-  const orderBefore = await page.evaluate(() => window.__IF_STORE.state.scenes.map((s) => s.title));
-  await page.evaluate(() => {
-    const items = [...document.querySelectorAll('#edit-scene-list .scene-item')];
-    const [src, dst] = [items.at(-1), items[0]];
-    const dt = new DataTransfer();
-    for (const [el, type] of [[src, 'dragstart'], [dst, 'dragover'], [dst, 'drop'], [src, 'dragend']]) {
-      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
-    }
-  });
-  const orderAfter = await page.evaluate(() => window.__IF_STORE.state.scenes.map((s) => s.title));
-  check('drag & drop reorders the manuscript', orderAfter[0] === orderBefore.at(-1),
-    `${orderBefore.join(' | ')} → ${orderAfter.join(' | ')}`);
-  const writeOrder = await page.evaluate(() =>
-    [...document.querySelectorAll('#scene-select option')].slice(0, -1).map((o) => o.textContent));
-  check('Write module scene order follows instantly',
-    JSON.stringify(writeOrder) === JSON.stringify(orderAfter), writeOrder.join(' | '));
+  await go('publish');
+  await page.locator('#module-publish').getByLabel('Author / pen name', {exact: true}).fill('George Tran');
+  await page.getByLabel('Book description', {exact: true}).fill('An astronomer discovers an impossible absence in the southern sky.');
+  await page.getByRole('button', {name: 'Save book details', exact: true}).click();
+  const epub = await download(page.getByRole('button', {name: 'Download EPUB', exact: true}), '.epub');
+  assert.equal(epub.subarray(0, 2).toString(), 'PK');
+  const text = await download(page.getByRole('button', {name: 'Plain text', exact: true}), '.txt');
+  assert.match(text.toString(), /Part One — First Light/);
+  assert.match(text.toString(), /southern sky returned her answer/);
 
-  // ── 5. SPA integrity & persistence ──────────────────────
-  console.log('\n[5] Integrity — zero reloads, state persisted');
-  check('no page reload during the entire session',
-    await page.evaluate(() => window.__auditMarker === true));
-  await page.waitForTimeout(600); // let the debounced save flush
-  check('project persisted to localStorage', await page.evaluate(() => {
-    const raw = localStorage.getItem('inkfortress.project.v1');
-    return !!raw && raw.includes('Seraphine Vale-Corvin');
-  }));
+  await go('launch');
+  await page.getByLabel('Target launch date').fill('2030-11-15');
+  await page.getByRole('button', {name: 'Add planning template', exact: true}).click();
+  assert.equal(await page.locator('.launch-task').count(), 12);
+  await page.getByRole('button', {name: 'Add planning template', exact: true}).click();
+  assert.equal(await page.locator('.launch-task').count(), 12, 'Repeated template action does not duplicate tasks');
 
-  await browser.close();
-  server.close();
-
-  const passed = results.filter((r) => r.pass).length;
-  console.log(`\n──────────────────────────────────────────────────────`);
-  console.log(`${failed ? '✗ AUDIT FAILED' : '✓ AUDIT PASSED'} — ${passed}/${results.length} checks green\n`);
-  process.exit(failed ? 1 : 0);
+  await go('sell');
+  await page.getByLabel('Sales page address').fill('southern-observatory');
+  await page.getByLabel('Price (major currency units)').fill('0');
+  await page.getByLabel('Description', {exact: true}).fill('A free digital edition of the Southern Observatory.');
+  await page.getByRole('button', {name: 'Save listing & EPUB edition', exact: true}).click();
+  await page.getByRole('button', {name: 'Enable sales page', exact: true}).waitFor();
+  await page.waitForFunction(() => document.querySelector('#commerce-status')?.textContent.includes('saved as a draft'));
+  await page.getByRole('button', {name: 'Enable sales page', exact: true}).click();
+  await page.getByRole('link', {name: 'Open sales page ↗'}).waitFor();
+  // Reader gets no author cookies. Download must come through public fulfilment.
+  const readerContext = await browser.newContext({acceptDownloads: true});
+  const reader = await readerContext.newPage();
+  await reader.goto(`${origin}/store/southern-observatory`);
+  await reader.getByRole('button', {name: 'Get free EPUB', exact: true}).click();
+  const pendingReaderDownload = reader.waitForEvent('download');
+  await reader.getByRole('link', {name: 'Download your EPUB', exact: true}).click();
+  const delivered = await pendingReaderDownload;
+  assert.ok(delivered.suggestedFilename().endsWith('.epub'));
+  assert.equal(await delivered.failure(), null, 'Reader receives the saved edition');
+  const deliveredChunks = []; for await (const chunk of await delivered.createReadStream()) deliveredChunks.push(chunk);
+  const deliveredBytes = Buffer.concat(deliveredChunks);
+  assert.ok(deliveredBytes.length > 100);
+  assert.equal(deliveredBytes.subarray(0, 2).toString(), 'PK', 'Fulfilment returns an actual EPUB archive');
+  await readerContext.close();
+  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await page.locator('#commerce-orders tbody tr').waitFor();
+  assert.match(await page.locator('#commerce-orders').textContent(), /free/);
+  await saved();
+  assert.deepEqual(errors, [], 'No uncaught browser errors');
+  console.log('Author-to-reader browser regression passed: blank book, wiki, storyboard, Unicode references, revision, persistence, expert acceptance, exports, launch and free delivery.');
+} finally {
+  await browser?.close();
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+  await rm(dataDir, {recursive: true, force: true});
 }
-
-main().catch((err) => { console.error(err); process.exit(1); });

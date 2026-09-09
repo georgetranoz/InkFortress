@@ -9,7 +9,7 @@
  *  - Caret position survives Quick-Ref round-trips and module switches.
  */
 import { store, countWords } from '../state/store.js';
-import { openQuickRef, setQuickRefFocusRestorer, toast, setFocusMode } from '../shell/shell.js';
+import { openQuickRef, setQuickRefFocusRestorer, toast, setFocusMode, switchModule } from '../shell/shell.js';
 
 export function initWriteModule(rootEl) {
   let activeSceneId = store.state.scenes[0]?.id ?? null;
@@ -20,8 +20,8 @@ export function initWriteModule(rootEl) {
   rootEl.innerHTML = `
     <div class="write-layout">
       <div class="write-toolbar">
-        <select class="scene-select" id="scene-select" aria-label="Active scene"></select>
-        <span class="write-stat" id="scene-words"></span>
+        <select class="scene-select" id="scene-select" aria-label="Active scene"></select><button class="primary-btn" id="write-add-scene">+ Scene</button>
+        <span class="write-stat" id="scene-words"></span><button class="ghost-btn" id="format-bold" aria-label="Bold selection"><b>B</b></button><button class="ghost-btn" id="format-italic" aria-label="Italic selection"><i>I</i></button><button class="ghost-btn" id="draft-expert">Draft with expert</button><button class="ghost-btn" id="save-version">Save version</button><select id="scene-versions" aria-label="Saved scene versions"></select><button class="ghost-btn" id="restore-version">Restore version</button>
         <div class="goal-meter" title="Daily goal">
           <span class="write-stat" id="goal-label"></span>
           <div class="bar"><i id="goal-bar"></i></div>
@@ -37,7 +37,7 @@ export function initWriteModule(rootEl) {
         </div>
       </div>
       <div class="write-scroll" id="write-scroll">
-        <div class="scene-heading" id="scene-heading"></div>
+        <div id="write-empty" class="authoring-empty" hidden><h2>Your first page starts here</h2><p>Create a scene to begin writing. You can organise scenes into chapters in Edit.</p><button class="primary-btn" id="write-first-scene">Create first scene</button></div><div class="scene-heading" id="scene-heading"></div>
         <div class="manuscript" id="manuscript" contenteditable="true" spellcheck="true"
              data-placeholder="Begin. The fortress holds everything else."
              aria-label="Manuscript editor"></div>
@@ -57,7 +57,8 @@ export function initWriteModule(rootEl) {
     store.state.scenes.forEach((scene) => {
       const opt = document.createElement('option');
       opt.value = scene.id;
-      opt.textContent = scene.title;
+      const chapter = (store.state.chapters || []).find(ch => ch.id === scene.chapterId);
+      opt.textContent = `${chapter ? chapter.title + ' · ' : ''}${scene.title}`;
       sceneSelect.appendChild(opt);
     });
     const extra = document.createElement('option');
@@ -71,16 +72,30 @@ export function initWriteModule(rootEl) {
     activeSceneId = sceneId;
     const scene = activeScene();
     editor.innerHTML = scene?.contentHTML ?? '';
+    editor.contentEditable = scene ? 'true' : 'false';
+    editor.hidden = !scene;
+    editor.setAttribute('aria-disabled', String(!scene));
+    rootEl.querySelector('#write-empty').hidden = !!scene;
+    ['format-bold', 'format-italic', 'draft-expert', 'save-version', 'sprint-btn'].forEach(id => { rootEl.querySelector(`#${id}`).disabled = !scene; });
     hydrateChips(editor);
     rootEl.querySelector('#scene-heading').textContent = scene?.title ?? '';
     sceneSelect.value = sceneId ?? '';
     savedRange = null;
+    rootEl.querySelector('#scene-versions').value = '';
+    renderVersions();
     renderStats();
   };
 
+  const addScene = () => {
+    const scene = store.createScene({ title: `Scene ${store.state.scenes.length + 1}` });
+    renderSceneSelect(); loadScene(scene.id); editor.focus();
+  };
+  rootEl.querySelector('#write-add-scene').addEventListener('click', addScene);
+  rootEl.querySelector('#write-first-scene').addEventListener('click', addScene);
+
   sceneSelect.addEventListener('change', () => {
     if (sceneSelect.value === '__new__') {
-      const scene = store.createScene({ title: `Chapter ${store.state.scenes.length + 1}` });
+      const scene = store.createScene({ title: `Scene ${store.state.scenes.length + 1}` });
       renderSceneSelect();
       loadScene(scene.id);
     } else {
@@ -88,6 +103,18 @@ export function initWriteModule(rootEl) {
     }
     editor.focus();
   });
+
+  const versions = rootEl.querySelector('#scene-versions');
+  const renderVersions = () => {
+    const previous = versions.value;
+    versions.replaceChildren(new Option('Saved versions…', ''));
+    (store.state.snapshots || []).filter(version => version.sceneId === activeSceneId).slice().reverse().forEach(version => {
+      versions.append(new Option(version.title || new Date(version.createdAt).toLocaleString('en-AU'), version.id));
+    });
+    if ([...versions.options].some(option => option.value === previous)) versions.value = previous;
+    rootEl.querySelector('#restore-version').disabled = !versions.value;
+  };
+  versions.addEventListener('change', () => { rootEl.querySelector('#restore-version').disabled = !versions.value; });
 
   // ── Word counting & persistence ──────────────────────────
   const renderStats = () => {
@@ -190,7 +217,7 @@ export function initWriteModule(rootEl) {
     if (payload.action === 'update') {
       suppressSceneEvent = true;
       const scene = activeScene();
-      if (scene) store.updateScene(scene.id, { contentHTML: editor.innerHTML }, { silent: true });
+      if (scene) store.updateScene(scene.id, { contentHTML: editor.innerHTML, wordCount: countWords(editor.textContent) }, { silent: true });
       suppressSceneEvent = false;
     }
   });
@@ -233,7 +260,7 @@ export function initWriteModule(rootEl) {
     const node = sel.anchorNode;
     if (node.nodeType !== Node.TEXT_NODE) return null;
     const upto = node.textContent.slice(0, sel.anchorOffset);
-    const match = upto.match(/(?:^|[\s ])@([\w ]{0,24})$/);
+    const match = upto.match(/(?:^|[\s ])@([\p{L}\p{N}_ '’-]{0,60})$/u);
     if (!match) return null;
     return { node, end: sel.anchorOffset, start: sel.anchorOffset - match[1].length - 1, query: match[1] };
   }
@@ -394,6 +421,7 @@ export function initWriteModule(rootEl) {
       return;
     }
     const scene = activeScene();
+    renderVersions();
     rootEl.querySelector('#scene-heading').textContent = scene?.title ?? '';
     // Content edited elsewhere (rare) — only reload if we're not typing here.
     if (payload?.id === activeSceneId && payload.action === 'update'
@@ -405,6 +433,37 @@ export function initWriteModule(rootEl) {
     renderStats();
   });
 
+  ['bold', 'italic'].forEach(command => {
+    const button = rootEl.querySelector(`#format-${command}`);
+    button.addEventListener('mousedown', event => event.preventDefault());
+    button.addEventListener('click', () => { restoreCaret(); document.execCommand(command); persistScene(); snapshotCaret(); });
+  });
+  rootEl.querySelector('#save-version').addEventListener('click', () => {
+    if (!activeScene()) return;
+    persistScene();
+    store.snapshotScene(activeSceneId, `Saved ${new Date().toLocaleString('en-AU')}`);
+    renderVersions(); toast('Scene version saved');
+  });
+  rootEl.querySelector('#restore-version').addEventListener('click', () => {
+    const versionId = versions.value;
+    if (!activeScene() || !versionId) return;
+    if (!window.confirm('Restore this saved scene version? Your current draft will be saved as a version first.')) return;
+    persistScene();
+    store.snapshotScene(activeSceneId, 'Before restoring a saved version');
+    store.restoreSceneSnapshot(versionId);
+    loadScene(activeSceneId); toast('Scene version restored');
+  });
+  rootEl.querySelector('#draft-expert').addEventListener('click', () => {
+    persistScene();
+    window.dispatchEvent(new CustomEvent('inkfortress:expert', { detail: { role: 'coauthor', sceneId: activeSceneId } }));
+  });
+  window.addEventListener('inkfortress:open-scene', event => {
+    if (!store.state.scenes.some(sc => sc.id === event.detail?.id)) return;
+    persistScene(); renderSceneSelect(); loadScene(event.detail.id); switchModule('write'); editor.focus();
+  });
+  store.on('chapters', renderSceneSelect);
+  store.on('snapshots', renderVersions);
+  store.on('project', () => { closeMention(); savedRange = null; renderSceneSelect(); loadScene(store.state.scenes[0]?.id ?? null); });
   renderSceneSelect();
   loadScene(activeSceneId);
 

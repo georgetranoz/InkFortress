@@ -1,5 +1,5 @@
 /**
- * First-run seed: a small starter project so no module ever opens empty.
+ * Explicit sample project: loaded only when the author chooses the demonstration.
  * Runs only when the store has no entities, acts, or scenes.
  */
 import { store, countWords } from './store.js';
@@ -50,15 +50,16 @@ export function seedIfEmpty() {
     beats.forEach((b) => { state.beats[b.id] = b; });
 
     const openingText = 'The lens had been cracked for eleven years, and still no one at Vell would say the word broken.';
+    state.chapters = [{ id: 'ch_seed_1', title: 'Dead Light' }, { id: 'ch_seed_2', title: 'The Ledger' }];
     state.scenes = [
       {
-        id: 'scn_seed_1', title: 'Chapter 1 — Dead Light', status: 'draft',
+        id: 'scn_seed_1', chapterId: 'ch_seed_1', title: 'Chapter 1 — Dead Light', status: 'draft',
         contentHTML: `<p>${openingText}</p>`,
         wordCount: countWords(openingText),
         notes: [{ id: 'note_seed_1', text: 'Establish the cost of the Atlas earlier — foreshadow the memory debt.', resolved: false, createdAt: Date.now() }],
       },
       {
-        id: 'scn_seed_2', title: 'Chapter 2 — The Ledger', status: 'draft',
+        id: 'scn_seed_2', chapterId: 'ch_seed_2', title: 'Chapter 2 — The Ledger', status: 'draft',
         contentHTML: '', wordCount: 0, notes: [],
       },
     ];

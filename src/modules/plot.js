@@ -83,7 +83,46 @@ export function initPlotModule(rootEl) {
     del.addEventListener('click', () => store.deleteBeat(beat.id));
     foot.appendChild(del);
 
-    card.append(title, summary, foot);
+    title.setAttribute('aria-label', 'Beat title');
+    summary.setAttribute('aria-label', 'Beat summary');
+    const links = document.createElement('div'); links.className = 'beat-links';
+    const wikiLabel = document.createElement('label'); wikiLabel.textContent = 'Story connections';
+    const wiki = document.createElement('select'); wiki.multiple = true; wiki.size = 3;
+    wiki.setAttribute('aria-label', 'Linked wiki entries');
+    Object.values(store.state.entities).forEach(entity => {
+      const option = new Option(entity.name, entity.id); option.selected = beat.entityIds.includes(entity.id); wiki.append(option);
+    });
+    wiki.addEventListener('change', () => store.updateBeat(beat.id, { entityIds: [...wiki.selectedOptions].map(o => o.value) }));
+    wikiLabel.append(wiki);
+    const sceneLabel = document.createElement('label'); sceneLabel.textContent = 'Manuscript scene';
+    const scenes = document.createElement('select'); scenes.setAttribute('aria-label', 'Linked manuscript scene');
+    scenes.append(new Option('No linked scene', ''));
+    store.state.scenes.forEach(scene => scenes.append(new Option(scene.title, scene.id)));
+    scenes.value = beat.sceneId || '';
+    scenes.addEventListener('change', () => store.updateBeat(beat.id, { sceneId: scenes.value || null }));
+    sceneLabel.append(scenes);
+    const draft = document.createElement('button'); draft.className = 'ghost-btn';
+    draft.textContent = beat.sceneId ? 'Open draft' : 'Create draft';
+    draft.addEventListener('click', () => {
+      let id = beat.sceneId;
+      if (!store.state.scenes.some(sc => sc.id === id)) {
+        id = store.createScene({ title: beat.title }).id;
+        store.updateBeat(beat.id, { sceneId: id });
+        if (beat.summary) store.addSceneNote(id, beat.summary);
+      }
+      window.dispatchEvent(new CustomEvent('inkfortress:open-scene', { detail: { id } }));
+    });
+    const move = (offset) => {
+      const lane = store.beatsForAct(beat.actId); const index = lane.findIndex(b => b.id === beat.id);
+      store.moveBeat(beat.id, beat.actId, Math.max(0, Math.min(lane.length - 1, index + offset)));
+    };
+    const up = document.createElement('button'); up.className = 'ghost-btn'; up.textContent = '↑'; up.setAttribute('aria-label', 'Move beat earlier'); up.addEventListener('click', () => move(-1));
+    const down = document.createElement('button'); down.className = 'ghost-btn'; down.textContent = '↓'; down.setAttribute('aria-label', 'Move beat later'); down.addEventListener('click', () => move(1));
+    const actSelect = document.createElement('select'); actSelect.setAttribute('aria-label', 'Move beat to act');
+    store.state.acts.forEach(act => actSelect.append(new Option(act.title, act.id))); actSelect.value = beat.actId;
+    actSelect.addEventListener('change', () => store.moveBeat(beat.id, actSelect.value, Number.MAX_SAFE_INTEGER));
+    links.append(wikiLabel, sceneLabel, draft, up, down, actSelect);
+    card.append(title, summary, links, foot);
 
     card.addEventListener('dragstart', (e) => {
       dragBeatId = beat.id;
@@ -107,7 +146,8 @@ export function initPlotModule(rootEl) {
       e.stopPropagation();
       if (!dragBeatId || dragBeatId === beat.id) return;
       const target = store.state.beats[beat.id];
-      store.moveBeat(dragBeatId, target.actId, target.order);
+      const lane = store.beatsForAct(target.actId).filter(b => b.id !== dragBeatId);
+      store.moveBeat(dragBeatId, target.actId, lane.findIndex(b => b.id === target.id));
     });
 
     return card;
@@ -129,7 +169,16 @@ export function initPlotModule(rootEl) {
           if (a) a.title = title.value;
         });
       });
+      title.setAttribute('aria-label', 'Act title');
       lane.appendChild(title);
+      [-1, 1].forEach(offset => {
+        const button = document.createElement('button'); button.className = 'ghost-btn'; button.textContent = offset < 0 ? '← Act' : 'Act →';
+        button.setAttribute('aria-label', offset < 0 ? 'Move act earlier' : 'Move act later');
+        button.addEventListener('click', () => store.commit('beats', state => {
+          const from = state.acts.findIndex(a => a.id === act.id); const to = Math.max(0, Math.min(state.acts.length - 1, from + offset));
+          state.acts.splice(to, 0, state.acts.splice(from, 1)[0]);
+        })); lane.append(button);
+      });
 
       const cards = document.createElement('div');
       cards.className = 'lane-cards';
@@ -147,8 +196,8 @@ export function initPlotModule(rootEl) {
       add.className = 'lane-add';
       add.textContent = '+ Beat';
       add.addEventListener('click', () => {
-        store.createBeat(act.id);
-        lane.querySelector('.lane-cards .beat-card:last-child .beat-title-input')?.select();
+        const beat = store.createBeat(act.id);
+        requestAnimationFrame(() => boardEl.querySelector(`[data-beat-id="${beat.id}"] .beat-title-input`)?.select());
       });
       lane.appendChild(add);
 
@@ -225,6 +274,7 @@ export function initPlotModule(rootEl) {
   };
   store.on('beats', scheduleRender);
   store.on('entities', scheduleRender);
+  store.on('scenes', scheduleRender);
   onModuleChange((name) => {
     if (name === 'plot' && dirty) { dirty = false; render(); }
   });

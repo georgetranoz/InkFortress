@@ -1,13 +1,22 @@
 {
   "name": "inkfortress",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "InkFortress authoring suite — a zero-dependency ES-module SPA. The app itself needs no build step or runtime dependencies; Playwright is a dev-only tool used by the closed-loop UX audit.",
+  "description": "InkFortress connected author workspace: plan, plot, write, revise, publish, launch and sell.",
   "scripts": {
-    "serve": "python3 -m http.server 8080",
-    "verify": "node verify/ux_audit.mjs"
+    "serve": "node --env-file-if-exists=.env server/app.mjs",
+    "verify": "node --test verify/*.test.mjs",
+    "start": "node --env-file-if-exists=.env server/app.mjs",
+    "dev": "node --env-file-if-exists=.env server/app.mjs",
+    "test": "node --test verify/*.test.mjs",
+    "verify:browser": "node verify/ux_audit.mjs",
+    "verify:browser-fixture": "node verify/preview.mjs"
   },
   "devDependencies": {
     "playwright": "^1.62.1"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
   }
 }

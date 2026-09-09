@@ -7,7 +7,7 @@ import { store } from '../state/store.js';
 import { onModuleChange } from '../shell/shell.js';
 import { renderEntityEditor, patchEntityEditor } from '../shell/entityEditor.js';
 
-const KINDS = ['all', 'character', 'location', 'artifact'];
+const KINDS = ['all', 'character', 'location', 'artifact', 'plot', 'research'];
 
 export function initPlanModule(rootEl) {
   let selectedId = null;
@@ -25,7 +25,7 @@ export function initPlanModule(rootEl) {
         <div class="plan-list-footer">
           <button class="primary-btn" id="plan-new-character">+ Character</button>
           <button class="ghost-btn" id="plan-new-location">+ Location</button>
-          <button class="ghost-btn" id="plan-new-artifact">+ Artifact</button>
+          <button class="ghost-btn" id="plan-new-artifact">+ Artefact</button><button class="ghost-btn" id="plan-new-plot">+ Plot thread</button><button class="ghost-btn" id="plan-new-research">+ Research</button>
         </div>
       </div>
       <div class="plan-detail" id="plan-detail"></div>
@@ -40,7 +40,7 @@ export function initPlanModule(rootEl) {
     KINDS.forEach((kind) => {
       const chip = document.createElement('button');
       chip.className = `kind-chip${kind === kindFilter ? ' active' : ''}`;
-      chip.textContent = kind === 'all' ? 'All' : `${kind[0].toUpperCase()}${kind.slice(1)}s`;
+      chip.textContent = ({all: 'All', character: 'Characters', location: 'Locations', artifact: 'Artefacts', plot: 'Plot threads', research: 'Research'})[kind];
       chip.addEventListener('click', () => { kindFilter = kind; renderKinds(); renderList(); });
       kindsEl.appendChild(chip);
     });
@@ -97,7 +97,7 @@ export function initPlanModule(rootEl) {
   };
   rootEl.querySelector('#plan-new-character').addEventListener('click', () => create('character'));
   rootEl.querySelector('#plan-new-location').addEventListener('click', () => create('location'));
-  rootEl.querySelector('#plan-new-artifact').addEventListener('click', () => create('artifact'));
+  ['artifact', 'plot', 'research'].forEach(kind => rootEl.querySelector(`#plan-new-${kind}`).addEventListener('click', () => create(kind)));
 
   rootEl.querySelector('#plan-search').addEventListener('input', (e) => {
     query = e.target.value;

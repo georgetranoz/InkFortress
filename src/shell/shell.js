@@ -9,7 +9,7 @@
 import { store } from '../state/store.js';
 import { renderEntityEditor, patchEntityEditor } from './entityEditor.js';
 
-const MODULES = ['plan', 'plot', 'write', 'edit'];
+const MODULES = ['plan', 'plot', 'write', 'edit', 'desk', 'experts', 'publish', 'launch', 'sell'];
 let activeModule = null;
 const moduleListeners = new Set(); // fn(moduleName)
 
@@ -18,6 +18,7 @@ export function onModuleChange(fn) { moduleListeners.add(fn); }
 export function switchModule(name) {
   if (!MODULES.includes(name) || name === activeModule) return;
   activeModule = name;
+  try { sessionStorage.setItem('inkfortress.module', name); } catch {}
   document.querySelectorAll('.module').forEach((el) => {
     el.hidden = el.dataset.module !== name;
   });
@@ -27,6 +28,7 @@ export function switchModule(name) {
     btn.setAttribute('aria-selected', String(active));
   });
   moduleListeners.forEach((fn) => fn(name));
+  document.getElementById('shell-nav')?.classList.remove('mobile-open');
 }
 
 export function currentModule() { return activeModule; }
@@ -100,6 +102,9 @@ export function initShell() {
     }
   });
   document.getElementById('focus-toggle').addEventListener('click', () => setFocusMode(!isFocusMode()));
+  document.getElementById('mobile-menu')?.addEventListener('click', () => document.getElementById('shell-nav').classList.toggle('mobile-open'));
+  window.addEventListener('inkfortress:open-scene', () => switchModule('write'));
+  window.addEventListener('inkfortress:expert', () => switchModule('experts'));
 
   // Project title
   const title = document.getElementById('project-title');
@@ -129,6 +134,8 @@ export function initShell() {
   store.on('scenes', renderStats);
   store.on('meta', renderStats);
   renderStats();
+
+  store.on('project', closeQuickRef);
 
   // Keep an open Quick-Ref in sync when the same entity changes elsewhere
   store.on('entities', (_, payload) => {

@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-AU">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>InkFortress — Author Workspace</title>
+  <meta name="description" content="A connected author workspace for story planning, writing, revision, publication and launch." />
   <link rel="stylesheet" href="src/styles.css" />
+  <link rel="stylesheet" href="src/workspace.css" />
+  <link rel="stylesheet" href="src/modules/authoring.css" />
 </head>
 <body>
-  <div id="app" class="app">
+  <div id="boot-screen" class="auth-screen"><div class="auth-card"><p class="eyebrow">INKFORTRESS</p><h1>Opening your writing desk…</h1><p class="muted">Connecting to your saved books.</p></div></div>
+  <div id="app" class="app" hidden>
 
     <!-- ═══════════════ Global Author Shell ═══════════════ -->
     <aside id="shell-nav" class="shell-nav">
@@ -16,6 +20,8 @@
         <span class="brand-name">InkFortress</span>
       </div>
       <nav class="module-nav" role="tablist" aria-label="Workspace modules">
+        <button class="nav-btn" data-module="desk" role="tab"><span class="nav-ico">⌂</span><span class="nav-label">Book desk</span></button>
+        <span class="nav-group">CREATE</span>
         <button class="nav-btn" data-module="plan"  role="tab" title="Plan — Story Bible (1)">
           <span class="nav-ico">◈</span><span class="nav-label">Plan</span>
         </button>
@@ -28,8 +34,15 @@
         <button class="nav-btn" data-module="edit"  role="tab" title="Edit — Structure & Revision (4)">
           <span class="nav-ico">☰</span><span class="nav-label">Edit</span>
         </button>
+        <span class="nav-group">BRING IT TO READERS</span>
+        <button class="nav-btn" data-module="experts" role="tab"><span class="nav-ico">✧</span><span class="nav-label">Expert studio</span></button>
+        <button class="nav-btn" data-module="publish" role="tab"><span class="nav-ico">▤</span><span class="nav-label">Publication</span></button>
+        <button class="nav-btn" data-module="launch" role="tab"><span class="nav-ico">⚑</span><span class="nav-label">Launch</span></button>
+        <button class="nav-btn" data-module="sell" role="tab"><span class="nav-ico">◇</span><span class="nav-label">Bookshop</span></button>
       </nav>
       <div class="shell-nav-footer">
+        <button class="ghost-btn" id="connections-button">Connections</button>
+        <button class="ghost-btn" id="signout-button">Sign out</button>
         <div id="global-progress" class="global-progress" title="Daily word goal"></div>
       </div>
     </aside>
@@ -37,6 +50,8 @@
     <div class="shell-body">
       <header id="shell-topbar" class="shell-topbar">
         <div class="topbar-left">
+          <button id="mobile-menu" class="ghost-btn" aria-label="Open navigation">☰</button>
+          <button id="books-button" class="ghost-btn">Books</button>
           <input id="project-title" class="project-title" spellcheck="false" aria-label="Project title" />
           <span id="save-indicator" class="save-indicator" data-state="saved">saved</span>
         </div>
@@ -45,13 +60,19 @@
           <button id="focus-toggle" class="ghost-btn" title="Focus mode (F9 / Esc to exit)">Focus</button>
         </div>
       </header>
+      <div id="save-warning" class="status-banner error" role="alert" hidden><span></span><button class="ghost-btn" id="retry-save">Retry save</button><button class="ghost-btn" id="rescue-backup">Download backup</button></div>
 
       <!-- All modules stay mounted; visibility is toggled. No teardown, ever. -->
       <main class="module-stage">
+        <section id="module-desk" class="module" data-module="desk" hidden></section>
         <section id="module-plan"  class="module" data-module="plan"  hidden></section>
         <section id="module-plot"  class="module" data-module="plot"  hidden></section>
         <section id="module-write" class="module" data-module="write" hidden></section>
         <section id="module-edit"  class="module" data-module="edit"  hidden></section>
+        <section id="module-experts" class="module" data-module="experts" hidden></section>
+        <section id="module-publish" class="module" data-module="publish" hidden></section>
+        <section id="module-launch" class="module" data-module="launch" hidden></section>
+        <section id="module-sell" class="module" data-module="sell" hidden></section>
       </main>
     </div>
 
@@ -64,6 +85,7 @@
     <div id="toast-dock" class="toast-dock" aria-live="polite"></div>
   </div>
 
+  <dialog id="workspace-dialog" class="workspace-dialog"></dialog>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

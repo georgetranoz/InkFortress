@@ -1,3 +1,5 @@
+> Historical baseline from the original four-module build. Current persistence, schema and verification are documented in `docs/ARCHITECTURE.md` and `docs/VERIFICATION.md`. Original audit timings below are not new measurements.
+
 # InkFortress — Author "Wow" Experience Log
 
 State-management architecture record for keeping the Story Bible and the
